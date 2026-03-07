@@ -20,14 +20,14 @@ public class CandlePersistenceServiceImpl implements CandlePersistenceService {
     private static final Logger logger = LoggerFactory.getLogger(CandlePersistenceServiceImpl.class);
 
     private final CandleRepository candleRepository;
-    private final Executor taskExecutor;
+    private final Executor virtualExecutor;
     private final ApplicationContext applicationContext;
 
     public CandlePersistenceServiceImpl(CandleRepository candleRepository, 
-                                       @Qualifier("candleAggregationExecutor") Executor taskExecutor,
+                                       @Qualifier("virtualExecutor") Executor virtualExecutor,
                                        ApplicationContext applicationContext) {
         this.candleRepository = candleRepository;
-        this.taskExecutor = taskExecutor;
+        this.virtualExecutor = virtualExecutor;
         this.applicationContext = applicationContext;
     }
 
@@ -46,7 +46,7 @@ public class CandlePersistenceServiceImpl implements CandlePersistenceService {
                 logger.error("Failed to persist candles: {}", e.getMessage(), e);
                 throw new RuntimeException("Failed to persist candles", e);
             }
-        }, taskExecutor);
+        }, virtualExecutor);
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
@@ -71,12 +71,14 @@ public class CandlePersistenceServiceImpl implements CandlePersistenceService {
                     .map(CandleEntity::getOpenTime)
                     .toList();
             
-            String symbol = group.get(0).getSymbol();
-            String interval = group.get(0).getCandleInterval();
-            
+            String symbol = group.getFirst().getSymbol();
+            String interval = group.getFirst().getCandleInterval();
+
+            // Fetch existing candles from DB
             List<CandleEntity> existingCandles = candleRepository
                     .findBySymbolAndCandleIntervalAndOpenTimeIn(symbol, interval, openTimes);
-            
+
+            // Create Map of DB fetched candles based on openTime
             Map<Long, CandleEntity> existingMap = existingCandles.stream()
                     .collect(HashMap::new, 
                             (map, candle) -> map.put(candle.getOpenTime(), candle),

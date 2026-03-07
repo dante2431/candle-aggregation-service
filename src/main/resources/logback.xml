@@ -1,19 +1,47 @@
 <configuration>
 
     <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+        <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
 
-            <!-- Force UTC timezone -->
-            <timeZone>UTC</timeZone>
+            <providers>
 
-            <fieldNames>
-                <timestamp>timestamp</timestamp>
-                <level>level</level>
-                <version>version</version>
-                <thread>thread</thread>
-                <logger>logger</logger>
-                <message>message</message>
-            </fieldNames>
+
+
+                <!-- 2 -->
+                <threadName>
+                    <fieldName>thread</fieldName>
+                </threadName>
+
+                <!-- 3 -->
+                <loggerName>
+                    <fieldName>logger</fieldName>
+                </loggerName>
+
+                <!-- 6 -->
+                <message>
+                    <fieldName>message</fieldName>
+                </message>
+
+                <!-- 4 -->
+                <version>
+                    <fieldName>version</fieldName>
+                </version>
+
+                <!-- 5 -->
+                <logLevel>
+                    <fieldName>level</fieldName>
+                </logLevel>
+
+
+
+                <!-- 1 -->
+                <timestamp>
+                    <fieldName>timestamp</fieldName>
+                    <timeZone>UTC</timeZone>
+                </timestamp>
+
+            </providers>
+
         </encoder>
     </appender>
 

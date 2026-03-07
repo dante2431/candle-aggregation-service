@@ -12,12 +12,6 @@ import java.util.Optional;
 
 @Repository
 public interface CandleRepository extends JpaRepository<CandleEntity, Long> {
-    Optional<CandleEntity>
-    findBySymbolAndCandleIntervalAndOpenTime(
-            String symbol,
-            String candleInterval,
-            long openTime
-    );
 
     List<CandleEntity> findBySymbolAndCandleIntervalAndOpenTimeBetweenOrderByOpenTimeAsc(
             String symbol,

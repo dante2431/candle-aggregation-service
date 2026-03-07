@@ -52,8 +52,7 @@ public class CandleDataSimulatorServiceImpl implements CandleDataSimulatorServic
                     price + bidAskSpread,
                     Instant.now().getEpochSecond()
             );
-
-            logger.debug("Generated event: {}", event);
+            logger.info("Generated event: {}", event);
             processEventAsync(event);
         } catch (Exception e) {
             logger.error("Error generating event: {}", e.getMessage(), e);
@@ -63,6 +62,7 @@ public class CandleDataSimulatorServiceImpl implements CandleDataSimulatorServic
     @Async
     public void processEventAsync(BidAskEvent event) {
         try {
+            logger.info("Processing event: {}", event);
             candleAggregationService.processEvent(event);
         } catch (Exception e) {
             logger.error("Error processing event asynchronously: {}", e.getMessage(), e);

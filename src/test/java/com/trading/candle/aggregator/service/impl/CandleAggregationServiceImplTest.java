@@ -65,7 +65,7 @@ class CandleAggregationServiceImplTest {
         // Mock lifecycle manager to not be shutting down
         when(lifecycleManager.isShuttingDown()).thenReturn(false);
         
-        service = new CandleAggregationServiceImpl(candleRepository, persistenceService, taskExecutor, properties, lifecycleManager, healthController);
+        service = new CandleAggregationServiceImpl(persistenceService, taskExecutor, properties, lifecycleManager, healthController);
         
         // Manually call init since @PostConstruct doesn't work in unit tests
         service.init();
