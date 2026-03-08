@@ -52,6 +52,7 @@ public class CandleDataSimulatorServiceImpl implements CandleDataSimulatorServic
                     price + bidAskSpread,
                     Instant.now().getEpochSecond()
             );
+
             logger.info("Generated event: {}", event);
             processEventAsync(event);
         } catch (Exception e) {

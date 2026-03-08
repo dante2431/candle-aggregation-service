@@ -30,31 +30,34 @@ public class CandleAggregationServiceImpl implements CandleAggregationService {
 
     private static final Logger logger = LoggerFactory.getLogger(CandleAggregationServiceImpl.class);
 
-    private final CandleAggregationProperties candleAggregationProperties;
+    private final CandleAggregationProperties properties;
 
     private final ConcurrentMap<String, CandleEntity> activeCandles = new ConcurrentHashMap<>();
     private List<String> supportedIntervals;
 
+    private final CandleRepository candleRepository;
     private final CandlePersistenceService persistenceService;
     private final Executor taskExecutor;
     private final ApplicationLifecycleManager lifecycleManager;
     private final HealthController healthController;
 
-    public CandleAggregationServiceImpl(CandlePersistenceService persistenceService,
+    public CandleAggregationServiceImpl(CandleRepository candleRepository,
+                                        CandlePersistenceService persistenceService,
                                         @Qualifier("taskExecutor") Executor taskExecutor,
-                                        CandleAggregationProperties candleAggregationProperties,
+                                        CandleAggregationProperties properties,
                                         ApplicationLifecycleManager lifecycleManager,
                                         HealthController healthController) {
+        this.candleRepository = candleRepository;
         this.persistenceService = persistenceService;
         this.taskExecutor = taskExecutor;
-        this.candleAggregationProperties = candleAggregationProperties;
+        this.properties = properties;
         this.lifecycleManager = lifecycleManager;
         this.healthController = healthController;
     }
 
     @PostConstruct
     public void init() {
-        this.supportedIntervals = candleAggregationProperties.getIntervals();
+        this.supportedIntervals = properties.getIntervals();
         logger.info("Initialized candle aggregation with intervals: {}", supportedIntervals);
     }
 
@@ -94,7 +97,7 @@ public class CandleAggregationServiceImpl implements CandleAggregationService {
     }
 
     @Scheduled(fixedRateString = "#{@candleAggregationProperties.flushRateMs}")
-    @Async("virtualExecutor")
+    @Async
     @Transactional
     public CompletableFuture<Void> flushToDatabase() {
 
@@ -107,11 +110,10 @@ public class CandleAggregationServiceImpl implements CandleAggregationService {
             return CompletableFuture.completedFuture(null);
         }
 
-
         long currentTime = System.currentTimeMillis() / 1000;
         List<CandleEntity> completedCandles = new java.util.ArrayList<>();
 
-        // Only save candles whose intervals have completed
+        // Only flush completed candles
         activeCandles.entrySet().removeIf(entry -> {
             CandleEntity candle = entry.getValue();
             long intervalSeconds = CandleIntervalUtil.toSeconds(candle.getCandleInterval());
@@ -124,43 +126,40 @@ public class CandleAggregationServiceImpl implements CandleAggregationService {
             return false; // Keep in active candles
         });
 
-        if (!completedCandles.isEmpty()) {
-            logger.info("Flushing {} completed candles to database", completedCandles.size());
-            return persistenceService.persistCandles(completedCandles)
-                    .thenRun(() -> {
-                        logger.info("Successfully flushed {} completed candles", completedCandles.size());
-                        healthController.setPersistenceStatus(true);
-                    })
-                    .exceptionally(throwable -> {
-                        logger.error("Failed to flush candles to database: {}", throwable.getMessage(), throwable);
-                        healthController.setPersistenceStatus(false);
-                        return null;
-                    });
+        if (completedCandles.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
         }
 
-        return CompletableFuture.completedFuture(null);
+        logger.info("Flushing {} completed candles to database", completedCandles.size());
+
+        return persistenceService.persistCandles(completedCandles)
+                .thenRun(() -> {
+                    logger.info("Successfully flushed {} completed candles", completedCandles.size());
+                    healthController.setPersistenceStatus(true);
+                })
+                .exceptionally(throwable -> {
+                    logger.error("Failed to flush candles to database: {}", throwable.getMessage(), throwable);
+                    healthController.setPersistenceStatus(false);
+                    return null;
+                });
     }
 
-    private void processEventForInterval(BidAskEvent event, String interval) {
-        try {
-            long alignedTime = CandleIntervalUtil.alignTimeWithDelay(event.timestamp(), interval);//min 6 sec delayed allowed
-            String key = generateCandleKey(event.symbol(), interval, alignedTime);
-            double price = calculateMidPrice(event.bid(), event.ask());
+    private void processEventForInterval(BidAskEvent event, String interval) throws Exception {
+        long alignedTime = CandleIntervalUtil.alignTimeWithDelay(event.timestamp(), interval);
+        String key = generateCandleKey(event.symbol(), interval, alignedTime);
+        double price = calculateMidPrice(event.bid(), event.ask());
 
-            activeCandles.compute(key, (k, existing) -> {
-                if (existing == null) {
-                    logger.info("Creating new candle: symbol={}, interval={}, time={}, price={}",
-                            event.symbol(), interval, alignedTime, price);
-                    return createNewCandle(event.symbol(), interval, alignedTime, price);
-                } else {
-                    logger.info("Updating existing candle: symbol={}, interval={}, time={}, price={}",
-                            event.symbol(), interval, alignedTime, price);
-                    return updateExistingCandle(existing, price);
-                }
-            });
-        } catch (Exception re) {
-            System.out.println("excpetion : " + re.getMessage());
-        }
+        activeCandles.compute(key, (k, existing) -> {
+            if (existing == null) {
+                logger.info("Creating new candle: symbol={}, interval={}, time={}, price={}",
+                        event.symbol(), interval, alignedTime, price);
+                return createNewCandle(event.symbol(), interval, alignedTime, price);
+            } else {
+                logger.info("Updating existing candle: symbol={}, interval={}, time={}, price={}",
+                        event.symbol(), interval, alignedTime, price);
+                return updateExistingCandle(existing, price);
+            }
+        });
     }
 
     private String generateCandleKey(String symbol, String interval, long alignedTime) {
@@ -168,7 +167,7 @@ public class CandleAggregationServiceImpl implements CandleAggregationService {
     }
 
     private double calculateMidPrice(double bid, double ask) {
-        return (bid + ask) / candleAggregationProperties.getProcessing().getPriceCalculationDivisor();
+        return (bid + ask) / properties.getProcessing().getPriceCalculationDivisor();
     }
 
     private CandleEntity createNewCandle(String symbol, String interval, long alignedTime, double price) {

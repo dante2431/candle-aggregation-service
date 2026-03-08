@@ -1,6 +1,11 @@
 package com.trading.candle.aggregator.util;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class CandleIntervalUtil {
+
+    private static final Logger logger = LoggerFactory.getLogger(CandleIntervalUtil.class);
 
     public static long toSeconds(String interval) {
         return switch (interval) {
@@ -38,21 +43,23 @@ public class CandleIntervalUtil {
 //    }
 
     public static long alignTimeWithDelay(long eventTimestamp, String interval) throws Exception {
-
-        long seconds = toSeconds(interval);//60
+        long seconds = toSeconds(interval);
 
         // candle start time
-        long candleStart = (eventTimestamp / seconds) * seconds;//12:01:02 // 12:01 c =  01 - 02
+        long candleStart = (eventTimestamp / seconds) * seconds;
 
         // candle close time
-        long candleClose = candleStart + seconds; // 12:02
+        long candleClose = candleStart + seconds;
 
         // watermark (6 seconds)
-        long watermark = candleClose + 6; //12:02:06
+        long watermark = candleClose + 6;
+
         // current system arrival time
-        long arrivalTime = System.currentTimeMillis() / 1000; // 12:02:07
+        long arrivalTime = System.currentTimeMillis() / 1000;
+
         if (arrivalTime > watermark) {
-            System.out.println("Event discarded due to watermark: " + interval);
+            logger.warn("Event discarded due to watermark exceeded: interval={}, eventTime={}, watermark={}, arrivalTime={}",
+                    interval, eventTimestamp, watermark, arrivalTime);
             throw new RuntimeException("Event discarded (watermark exceeded)");
         }
 
