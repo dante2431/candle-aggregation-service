@@ -38,12 +38,8 @@ public class CandleAggregationAsyncConfig {
     @Bean(name = "virtualExecutor")
     public Executor virtualExecutor() {
         ThreadFactory virtualThreadFactory = Thread.ofVirtual()
-            .name("Persistence-Virtual-", 0)
-            .factory();
+                .name("Persistence-Virtual-", 0)
+                .factory();
         return Executors.newThreadPerTaskExecutor(virtualThreadFactory);
     }
-
-
-
-
 }

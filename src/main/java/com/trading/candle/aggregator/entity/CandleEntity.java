@@ -110,4 +110,19 @@ public class CandleEntity {
     public void setVolume(long volume) {
         this.volume = volume;
     }
+
+    @Override
+    public String toString() {
+        return "CandleEntity{" +
+                "id=" + id +
+                ", symbol='" + symbol + '\'' +
+                ", candleInterval='" + candleInterval + '\'' +
+                ", openTime=" + openTime +
+                ", openPrice=" + openPrice +
+                ", highPrice=" + highPrice +
+                ", lowPrice=" + lowPrice +
+                ", closePrice=" + closePrice +
+                ", volume=" + volume +
+                '}';
+    }
 }

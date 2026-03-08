@@ -10,7 +10,10 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
@@ -23,9 +26,9 @@ public class CandlePersistenceServiceImpl implements CandlePersistenceService {
     private final Executor virtualExecutor;
     private final ApplicationContext applicationContext;
 
-    public CandlePersistenceServiceImpl(CandleRepository candleRepository, 
-                                       @Qualifier("virtualExecutor") Executor virtualExecutor,
-                                       ApplicationContext applicationContext) {
+    public CandlePersistenceServiceImpl(CandleRepository candleRepository,
+                                        @Qualifier("virtualExecutor") Executor virtualExecutor,
+                                        ApplicationContext applicationContext) {
         this.candleRepository = candleRepository;
         this.virtualExecutor = virtualExecutor;
         this.applicationContext = applicationContext;
@@ -55,60 +58,68 @@ public class CandlePersistenceServiceImpl implements CandlePersistenceService {
     }
 
     private void persistCandlesBulk(List<CandleEntity> candles) {
-        // Group candles by symbol and interval for efficient bulk operations
-        Map<String, List<CandleEntity>> groupedCandles = candles.stream()
-                .collect(HashMap::new, 
-                        (map, candle) -> map.computeIfAbsent(
-                                candle.getSymbol() + "_" + candle.getCandleInterval(), 
-                                k -> new ArrayList<>()).add(candle),
-                        HashMap::putAll);
-
-        List<CandleEntity> candlesToInsert = new ArrayList<>();
-        
-        for (List<CandleEntity> group : groupedCandles.values()) {
-            // Find existing candles in bulk
-            List<Long> openTimes = group.stream()
-                    .map(CandleEntity::getOpenTime)
-                    .toList();
-            
-            String symbol = group.getFirst().getSymbol();
-            String interval = group.getFirst().getCandleInterval();
-
-            // Fetch existing candles from DB
-            List<CandleEntity> existingCandles = candleRepository
-                    .findBySymbolAndCandleIntervalAndOpenTimeIn(symbol, interval, openTimes);
-
-            // Create Map of DB fetched candles based on openTime
-            Map<Long, CandleEntity> existingMap = existingCandles.stream()
-                    .collect(HashMap::new, 
-                            (map, candle) -> map.put(candle.getOpenTime(), candle),
-                            HashMap::putAll);
-            
-            // Process each candle in the group
-            for (CandleEntity candle : group) {
-                CandleEntity existing = existingMap.get(candle.getOpenTime());
-                if (existing != null) {
-                    // Update existing candle with bulk query
-                    int updated = candleRepository.updateCandleAggregation(
-                            existing.getId(),
-                            candle.getHighPrice(),
-                            candle.getLowPrice(),
-                            candle.getClosePrice(),
-                            candle.getVolume()
-                    );
-                    if (updated == 0) {
-                        logger.warn("No rows updated for candle ID: {}", existing.getId());
-                    }
-                } else {
-                    // Mark for bulk insert
-                    candlesToInsert.add(candle);
-                }
-            }
+        if (candles.isEmpty()) {
+            return;
         }
-        
-        // Bulk insert new candles
-        if (!candlesToInsert.isEmpty()) {
-            candleRepository.saveAll(candlesToInsert);
+
+        // Group candles by symbol and interval using simple for loop
+        Map<String, List<CandleEntity>> groupedCandles = new HashMap<>();
+        for (CandleEntity candle : candles) {
+            String key = candle.getSymbol() + "_" + candle.getCandleInterval();
+            groupedCandles.computeIfAbsent(key, k -> new ArrayList<>()).add(candle);
+        }
+
+        List<CandleEntity> allCandlesToSave = new ArrayList<>();
+
+        // Process each group
+        for (List<CandleEntity> group : groupedCandles.values()) {
+            processCandleGroup(group, allCandlesToSave);
+        }
+
+        // Single saveAll operation for both inserts and updates
+        if (!allCandlesToSave.isEmpty()) {
+            candleRepository.saveAll(allCandlesToSave);
+            logger.info("Saved {} candles (inserts + updates)", allCandlesToSave.size());
+        }
+    }
+
+    private void processCandleGroup(List<CandleEntity> group, List<CandleEntity> allCandlesToSave) {
+        if (group.isEmpty()) {
+            return;
+        }
+
+        // Get open times using simple for loop
+        List<Long> openTimes = new ArrayList<>();
+        for (CandleEntity candle : group) {
+            openTimes.add(candle.getOpenTime());
+        }
+
+        String symbol = group.get(0).getSymbol();
+        String interval = group.get(0).getCandleInterval();
+
+        List<CandleEntity> existingCandles = candleRepository
+                .findBySymbolAndCandleIntervalAndOpenTimeIn(symbol, interval, openTimes);
+
+        // Create lookup map using simple for loop
+        Map<Long, CandleEntity> existingMap = new HashMap<>();
+        for (CandleEntity existing : existingCandles) {
+            existingMap.put(existing.getOpenTime(), existing);
+        }
+
+        // Process each candle in the group
+        for (CandleEntity candle : group) {
+            CandleEntity existing = existingMap.get(candle.getOpenTime());
+            if (existing != null) {
+                // Update existing candle with new values
+                existing.setHighPrice(Math.max(existing.getHighPrice(), candle.getHighPrice()));
+                existing.setLowPrice(Math.min(existing.getLowPrice(), candle.getLowPrice()));
+                existing.setClosePrice(candle.getClosePrice());
+                existing.setVolume(existing.getVolume() + candle.getVolume());
+                allCandlesToSave.add(existing);
+            } else {
+                // New candle to insert
+                allCandlesToSave.add(candle);
+            }
         }
     }
 }
